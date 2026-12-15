@@ -1,0 +1,453 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'chro@studymedic.com';
+    }
+
+    function isManager() {
+      return isVerified() && (
+        isBootstrapAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isTeamMember() {
+      return isVerified() && (
+        isManager() ||
+        exists(/databases/$(database)/documents/directory/$(request.auth.uid))
+      );
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRole(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedByUid', 'createdAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        isValidId(data.grantedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'department', 'jobTitle', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'department', 'jobTitle', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['manager', 'member', 'requester'] &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'jobTitle', 'department', 'role', 'avatarUrl', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'jobTitle', 'department', 'role', 'avatarUrl', 'active', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 100 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.role in ['manager', 'member', 'requester'] &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 300 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHrTask(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'cadence', 'category', 'priority', 'status',
+          'dueDate', 'reminderLeadDays', 'reminderDismissed',
+          'assigneeUid', 'assigneeName', 'createdByUid', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'description', 'cadence', 'category', 'priority', 'status',
+          'dueDate', 'reminderLeadDays', 'reminderDismissed',
+          'assigneeUid', 'assigneeName', 'createdByUid', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.cadence in ['daily', 'weekly', 'monthly'] &&
+        data.category in ['Recruitment', 'Onboarding', 'Compliance', 'Payroll', 'Employee Relations', 'Operations'] &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.status in ['todo', 'in_progress', 'review', 'done'] &&
+        isValidDateString(data.dueDate) &&
+        data.reminderLeadDays is int && data.reminderLeadDays >= 0 && data.reminderLeadDays <= 30 &&
+        data.reminderDismissed is bool &&
+        isValidId(data.assigneeUid) &&
+        data.assigneeName is string && data.assigneeName.size() >= 1 && data.assigneeName.size() <= 120 &&
+        isValidId(data.createdByUid) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCandidate(data) {
+      return data.keys().hasAll([
+          'candidateName', 'roleTitle', 'department', 'stage', 'priority',
+          'source', 'targetDate', 'notes', 'recruiterUid', 'recruiterName',
+          'requisitionId', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'candidateName', 'roleTitle', 'department', 'stage', 'priority',
+          'source', 'targetDate', 'notes', 'recruiterUid', 'recruiterName',
+          'requisitionId', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.candidateName is string && data.candidateName.size() >= 2 && data.candidateName.size() <= 120 &&
+        data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 140 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.stage in ['Sourcing', 'Screening', 'Interview', 'Offer', 'Hired', 'Archived'] &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.source is string && data.source.size() <= 80 &&
+        isValidDateString(data.targetDate) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        isValidId(data.recruiterUid) &&
+        data.recruiterName is string && data.recruiterName.size() >= 1 && data.recruiterName.size() <= 120 &&
+        data.requisitionId is string && data.requisitionId.size() <= 128 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnboardingPlan(data) {
+      return data.keys().hasAll([
+          'employeeName', 'roleTitle', 'department', 'startDate', 'phase',
+          'ownerUid', 'ownerName', 'buddyName', 'checklist',
+          'completedCount', 'totalCount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'employeeName', 'roleTitle', 'department', 'startDate', 'phase',
+          'ownerUid', 'ownerName', 'buddyName', 'checklist',
+          'completedCount', 'totalCount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 120 &&
+        data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 140 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        isValidDateString(data.startDate) &&
+        data.phase in ['Pre-boarding', 'Day 1', 'Week 1', 'Month 1', 'Completed'] &&
+        isValidId(data.ownerUid) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+        data.buddyName is string && data.buddyName.size() <= 120 &&
+        data.checklist is list && data.checklist.size() <= 12 &&
+        (
+          data.checklist.size() == 0 ||
+          (
+            data.checklist[0] is map &&
+            data.checklist[0].keys().hasAll(['id', 'label', 'done']) &&
+            data.checklist[0].keys().hasOnly(['id', 'label', 'done']) &&
+            data.checklist[0].id is string && data.checklist[0].id.size() >= 1 && data.checklist[0].id.size() <= 64 &&
+            data.checklist[0].label is string && data.checklist[0].label.size() >= 1 && data.checklist[0].label.size() <= 160 &&
+            data.checklist[0].done is bool
+          )
+        ) &&
+        data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 12 &&
+        data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 12 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHiringRequest(data) {
+      return data.keys().hasAll([
+          'roleTitle', 'department', 'employmentType', 'headcount', 'priority',
+          'targetStartDate', 'locationMode', 'budgetRange', 'justification',
+          'status', 'reviewNotes', 'requesterUid', 'requesterName',
+          'reviewedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roleTitle', 'department', 'employmentType', 'headcount', 'priority',
+          'targetStartDate', 'locationMode', 'budgetRange', 'justification',
+          'status', 'reviewNotes', 'requesterUid', 'requesterName',
+          'reviewedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 140 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.employmentType in ['Full-time', 'Part-time', 'Contract', 'Intern'] &&
+        data.headcount is int && data.headcount >= 1 && data.headcount <= 20 &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        isValidDateString(data.targetStartDate) &&
+        data.locationMode in ['Onsite', 'Hybrid', 'Remote'] &&
+        data.budgetRange is string && data.budgetRange.size() <= 100 &&
+        data.justification is string && data.justification.size() >= 5 && data.justification.size() <= 1500 &&
+        data.status in ['Pending', 'Approved', 'Changes Requested', 'Declined'] &&
+        data.reviewNotes is string && data.reviewNotes.size() <= 800 &&
+        isValidId(data.requesterUid) &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120 &&
+        data.reviewedByUid is string && data.reviewedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data) {
+      return data.keys().hasAll(['seededByUid', 'createdAt']) &&
+        data.keys().hasOnly(['seededByUid', 'createdAt']) &&
+        isValidId(data.seededByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager());
+      allow list: if isManager();
+      allow create: if isVerified() && isValidId(uid) && isValidAdminRole(incoming(), uid) &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isManager();
+      allow update: if false;
+      allow delete: if isValidId(uid) && isManager() && uid != request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager());
+      allow list: if isManager();
+      allow create: if isVerified() && isValidId(uid) && isValidUserAccount(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (isOwner(uid) && incoming().email == request.auth.token.email && incoming().role == 'member')
+        );
+      allow update: if isVerified() && isValidId(uid) && isValidUserAccount(incoming(), uid) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().uid == existing().uid &&
+        (
+          isManager() ||
+          (
+            isOwner(uid) &&
+            incoming().email == existing().email &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'jobTitle', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isManager() && uid != request.auth.uid;
+    }
+
+    match /directory/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager() || (isTeamMember() && existing().active == true));
+      allow list: if isVerified() && (isManager() || (isTeamMember() && existing().active == true));
+      allow create: if isVerified() && isValidId(uid) && isValidDirectoryProfile(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (isOwner(uid) && incoming().role == 'member' && incoming().active == true)
+        );
+      allow update: if isVerified() && isValidId(uid) && isValidDirectoryProfile(incoming(), uid) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().uid == existing().uid &&
+        (
+          isManager() ||
+          (
+            isOwner(uid) &&
+            incoming().role == existing().role &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'jobTitle', 'department', 'avatarUrl', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isManager();
+    }
+
+    match /hr_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isVerified() && (
+        isManager() ||
+        existing().assigneeUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isManager() ||
+        existing().assigneeUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(taskId) && isValidHrTask(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        (isManager() || incoming().createdByUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(taskId) && isValidHrTask(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (
+            existing().createdByUid == request.auth.uid &&
+            existing().status != 'done' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'cadence', 'category', 'priority', 'status',
+              'dueDate', 'reminderLeadDays', 'reminderDismissed', 'assigneeUid', 'assigneeName', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().assigneeUid == request.auth.uid &&
+            existing().status != 'done' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reminderDismissed', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(taskId) && isVerified() && (
+        isManager() ||
+        (existing().createdByUid == request.auth.uid && existing().status != 'done')
+      );
+    }
+
+    match /candidates/{candidateId} {
+      allow get: if isValidId(candidateId) && isVerified() && (
+        isManager() ||
+        existing().recruiterUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isManager() ||
+        existing().recruiterUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(candidateId) && isValidCandidate(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        (isManager() || incoming().createdByUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(candidateId) && isValidCandidate(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (
+            existing().recruiterUid == request.auth.uid &&
+            existing().stage != 'Hired' &&
+            existing().stage != 'Archived' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'notes', 'targetDate', 'priority', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(candidateId) && isVerified() && (
+        isManager() ||
+        existing().createdByUid == request.auth.uid
+      );
+    }
+
+    match /onboarding_plans/{planId} {
+      allow get: if isValidId(planId) && isVerified() && (
+        isManager() ||
+        existing().ownerUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isManager() ||
+        existing().ownerUid == request.auth.uid ||
+        existing().createdByUid == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(planId) && isValidOnboardingPlan(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        (isManager() || incoming().createdByUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(planId) && isValidOnboardingPlan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            existing().phase != 'Completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'checklist', 'completedCount', 'totalCount', 'buddyName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(planId) && isVerified() && isManager();
+    }
+
+    match /hiring_requests/{requestId} {
+      allow get: if isValidId(requestId) && isVerified() && (
+        isManager() ||
+        existing().requesterUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isManager() ||
+        existing().requesterUid == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(requestId) && isValidHiringRequest(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().reviewedByUid == '' &&
+        incoming().reviewNotes == '';
+      allow update: if isVerified() && isValidId(requestId) && isValidHiringRequest(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().updatedAt == request.time &&
+        (
+          isManager() ||
+          (
+            existing().requesterUid == request.auth.uid &&
+            (existing().status == 'Pending' || existing().status == 'Changes Requested') &&
+            incoming().status == 'Pending' &&
+            incoming().reviewedByUid == existing().reviewedByUid &&
+            incoming().reviewNotes == existing().reviewNotes &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'roleTitle', 'department', 'employmentType', 'headcount', 'priority',
+              'targetStartDate', 'locationMode', 'budgetRange', 'justification',
+              'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(requestId) && isVerified() && (
+        isManager() ||
+        (existing().requesterUid == request.auth.uid && existing().status == 'Pending')
+      );
+    }
+
+    match /workspace_meta/{metaId} {
+      allow get: if isValidId(metaId) && isTeamMember();
+      allow list: if isManager();
+      allow create: if isVerified() && isValidId(metaId) && isManager() &&
+        isValidWorkspaceMeta(incoming()) &&
+        incoming().seededByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

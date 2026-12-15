@@ -1,0 +1,8 @@
+{
+  "name": "CadenceHR",
+  "description": "HR team work planner for daily, weekly, and monthly tasks, recruitment pipelines, employee onboarding, hiring requests, PDF reports, and role-based access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

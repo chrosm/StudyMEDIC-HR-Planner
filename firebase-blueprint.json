@@ -1,0 +1,533 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted HR manager privilege marker document keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedByUid", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account record containing PII (email) and authoritative role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager", "member", "requester"]
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "department", "jobTitle", "createdAt", "updatedAt"]
+    },
+    "TeamMemberProfile": {
+      "title": "TeamMemberProfile",
+      "description": "Non-PII workspace directory profile used for assigning tasks and pipelines.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager", "member", "requester"]
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "jobTitle", "department", "role", "avatarUrl", "active", "createdAt", "updatedAt"]
+    },
+    "HrTask": {
+      "title": "HrTask",
+      "description": "HR operational task scheduled by day, week, or month with priority, assignee, and reminder tracking.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "cadence": {
+          "type": "string",
+          "enum": ["daily", "weekly", "monthly"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Recruitment", "Onboarding", "Compliance", "Payroll", "Employee Relations", "Operations"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["todo", "in_progress", "review", "done"]
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "reminderLeadDays": {
+          "type": "integer"
+        },
+        "reminderDismissed": {
+          "type": "boolean"
+        },
+        "assigneeUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assigneeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "cadence",
+        "category",
+        "priority",
+        "status",
+        "dueDate",
+        "reminderLeadDays",
+        "reminderDismissed",
+        "assigneeUid",
+        "assigneeName",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CandidateRecord": {
+      "title": "CandidateRecord",
+      "description": "Recruitment pipeline candidate entry tracked across hiring stages.",
+      "type": "object",
+      "properties": {
+        "candidateName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["Sourcing", "Screening", "Interview", "Offer", "Hired", "Archived"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "targetDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "recruiterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recruiterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "requisitionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "candidateName",
+        "roleTitle",
+        "department",
+        "stage",
+        "priority",
+        "source",
+        "targetDate",
+        "notes",
+        "recruiterUid",
+        "recruiterName",
+        "requisitionId",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnboardingPlan": {
+      "title": "OnboardingPlan",
+      "description": "Employee onboarding tracker with phase milestones and bounded checklist items.",
+      "type": "object",
+      "properties": {
+        "employeeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["Pre-boarding", "Day 1", "Week 1", "Month 1", "Completed"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "buddyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded onboarding checklist up to 12 items."
+        },
+        "completedCount": {
+          "type": "integer"
+        },
+        "totalCount": {
+          "type": "integer"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "employeeName",
+        "roleTitle",
+        "department",
+        "startDate",
+        "phase",
+        "ownerUid",
+        "ownerName",
+        "buddyName",
+        "checklist",
+        "completedCount",
+        "totalCount",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HiringRequest": {
+      "title": "HiringRequest",
+      "description": "Submitted hiring requisition request awaiting HR Manager review.",
+      "type": "object",
+      "properties": {
+        "roleTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-time", "Part-time", "Contract", "Intern"]
+        },
+        "headcount": {
+          "type": "integer"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "targetStartDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "locationMode": {
+          "type": "string",
+          "enum": ["Onsite", "Hybrid", "Remote"]
+        },
+        "budgetRange": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Changes Requested", "Declined"]
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "requesterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roleTitle",
+        "department",
+        "employmentType",
+        "headcount",
+        "priority",
+        "targetStartDate",
+        "locationMode",
+        "budgetRange",
+        "justification",
+        "status",
+        "reviewNotes",
+        "requesterUid",
+        "requesterName",
+        "reviewedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Workspace initialization marker to prevent duplicate seeding.",
+      "type": "object",
+      "properties": {
+        "seededByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seededByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "HR Manager privilege records."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "PII-isolated private user profiles."
+    },
+    "/directory/{uid}": {
+      "schema": { "$ref": "#/entities/TeamMemberProfile" },
+      "description": "Non-PII workspace roster for team assignments."
+    },
+    "/hr_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/HrTask" },
+      "description": "Daily, weekly, and monthly HR planner tasks with reminders."
+    },
+    "/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CandidateRecord" },
+      "description": "Recruitment pipeline candidate stages."
+    },
+    "/onboarding_plans/{planId}": {
+      "schema": { "$ref": "#/entities/OnboardingPlan" },
+      "description": "Employee onboarding milestone plans."
+    },
+    "/hiring_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/HiringRequest" },
+      "description": "Submitted hiring requisition requests."
+    },
+    "/workspace_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Workspace metadata and initialization flags."
+    }
+  }
+}
