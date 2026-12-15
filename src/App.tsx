@@ -67,8 +67,8 @@ const NAV_ITEMS: {
   { id: 'recruitment', label: 'Recruitment', icon: Briefcase },
   { id: 'onboarding', label: 'Onboarding', icon: UserCheck },
   { id: 'hiring_requests', label: 'Hiring Requests', icon: ClipboardList },
-  { id: 'chat', label: 'Team Chat', icon: MessageSquare },
   { id: 'team', label: 'Team & Access', icon: Users },
+  { id: 'chat', label: 'Team Chat', icon: MessageSquare },
 ];
 
 function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
