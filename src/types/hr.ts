@@ -138,6 +138,32 @@ export interface HiringRequest {
   updatedAt?: unknown;
 }
 
+export type ChatChannelType = 'team' | 'dm';
+
+export interface ChatChannel {
+  channelId: string;
+  type: ChatChannelType;
+  title: string;
+  description: string;
+  participantUids: string[];
+  lastMessagePreview: string;
+  lastSenderName: string;
+  createdByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ChatMessage {
+  id: string;
+  channelId: string;
+  text: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: UserRole;
+  senderAvatarUrl: string;
+  createdAt?: unknown;
+}
+
 export const FIELD_LIMITS = {
   ID_MAX: 128,
   NAME_MAX: 120,
@@ -154,6 +180,9 @@ export const FIELD_LIMITS = {
   AVATAR_MAX: 300,
   CHECKLIST_MAX: 12,
   CHECKLIST_LABEL_MAX: 160,
+  CHAT_TEXT_MAX: 2000,
+  CHAT_PREVIEW_MAX: 200,
+  CHAT_DESC_MAX: 240,
 } as const;
 
 export const BOOTSTRAP_MANAGER_EMAIL = 'chro@studymedic.com';

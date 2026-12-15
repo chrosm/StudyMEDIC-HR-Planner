@@ -724,3 +724,143 @@ export async function toggleMemberActive(targetUid: string, active: boolean): Pr
     handleFirestoreError(error, OperationType.UPDATE, `directory/${targetUid}`);
   }
 }
+
+// --- Team Chat Channels & Messages ---
+export async function ensureDefaultChatChannels(currentUser: UserAccount): Promise<void> {
+  const defaultRef = doc(db, 'chat_channels', 'hr_team');
+  try {
+    const existing = await getDoc(defaultRef);
+    if (existing.exists()) return;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'chat_channels/hr_team');
+  }
+
+  const defaults = [
+    {
+      channelId: 'hr_team',
+      title: 'HR Team Lounge',
+      description: 'Daily HR coordination, standups, and general announcements.',
+    },
+    {
+      channelId: 'recruitment_sync',
+      title: 'Recruitment Sync',
+      description: 'Candidate feedback, interview scheduling, and hiring updates.',
+    },
+    {
+      channelId: 'onboarding_ops',
+      title: 'Onboarding Desk',
+      description: 'New hire readiness, Day-1 logistics, and IT handoffs.',
+    },
+  ];
+
+  const batch = writeBatch(db);
+  for (const ch of defaults) {
+    batch.set(doc(db, 'chat_channels', ch.channelId), {
+      channelId: ch.channelId,
+      type: 'team',
+      title: ch.title,
+      description: ch.description,
+      participantUids: [],
+      lastMessagePreview: '',
+      lastSenderName: '',
+      createdByUid: sanitizeId(currentUser.uid),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'chat_channels/hr_team');
+  }
+}
+
+export function buildDmChannelId(uidA: string, uidB: string): string {
+  const sorted = [sanitizeId(uidA), sanitizeId(uidB)].sort();
+  return sanitizeId(`dm_${sorted[0]}__${sorted[1]}`);
+}
+
+export async function openOrCreateDmChannel(
+  currentUser: UserAccount,
+  peer: TeamMemberProfile
+): Promise<string> {
+  const channelId = buildDmChannelId(currentUser.uid, peer.uid);
+  const channelRef = doc(db, 'chat_channels', channelId);
+
+  try {
+    const snap = await getDoc(channelRef);
+    if (snap.exists()) return channelId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `chat_channels/${channelId}`);
+  }
+
+  const participants = Array.from(new Set([sanitizeId(currentUser.uid), sanitizeId(peer.uid)])).slice(0, 2);
+
+  try {
+    await setDoc(channelRef, {
+      channelId,
+      type: 'dm',
+      title: clampStr(`${currentUser.displayName} & ${peer.displayName}`, FIELD_LIMITS.NAME_MAX, 'Direct Message'),
+      description: clampStr(`Direct message with ${peer.displayName}`, FIELD_LIMITS.CHAT_DESC_MAX, 'Direct Message'),
+      participantUids: participants,
+      lastMessagePreview: '',
+      lastSenderName: '',
+      createdByUid: sanitizeId(currentUser.uid),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `chat_channels/${channelId}`);
+  }
+
+  return channelId;
+}
+
+export async function sendChatMessage(
+  channelId: string,
+  text: string,
+  currentUser: UserAccount,
+  avatarUrl: string
+): Promise<void> {
+  const cleanChannelId = sanitizeId(channelId);
+  const cleanText = clampStr(text, FIELD_LIMITS.CHAT_TEXT_MAX, '');
+  if (!cleanText) return;
+
+  const messageId = generateDocId('msg');
+  const messageRef = doc(db, 'chat_channels', cleanChannelId, 'messages', messageId);
+  const channelRef = doc(db, 'chat_channels', cleanChannelId);
+
+  const batch = writeBatch(db);
+  batch.set(messageRef, {
+    channelId: cleanChannelId,
+    text: cleanText,
+    senderUid: sanitizeId(currentUser.uid),
+    senderName: clampStr(currentUser.displayName, FIELD_LIMITS.NAME_MAX, 'Team Member'),
+    senderRole: currentUser.role,
+    senderAvatarUrl: clampStr(avatarUrl, FIELD_LIMITS.AVATAR_MAX, GENERATED_ASSETS.avatarOnboarding),
+    createdAt: serverTimestamp(),
+  });
+  batch.update(channelRef, {
+    lastMessagePreview: clampStr(cleanText, FIELD_LIMITS.CHAT_PREVIEW_MAX, ''),
+    lastSenderName: clampStr(currentUser.displayName, FIELD_LIMITS.NAME_MAX, 'Team Member'),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `chat_channels/${cleanChannelId}/messages/${messageId}`);
+  }
+}
+
+export async function deleteChatMessage(channelId: string, messageId: string): Promise<void> {
+  const cleanChannelId = sanitizeId(channelId);
+  const cleanMsgId = sanitizeId(messageId);
+  try {
+    await deleteDoc(doc(db, 'chat_channels', cleanChannelId, 'messages', cleanMsgId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `chat_channels/${cleanChannelId}/messages/${cleanMsgId}`);
+  }
+}
+

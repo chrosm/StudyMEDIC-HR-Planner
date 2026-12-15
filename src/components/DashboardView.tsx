@@ -32,7 +32,8 @@ export type WorkspaceTab =
   | 'recruitment'
   | 'onboarding'
   | 'hiring_requests'
-  | 'team';
+  | 'team'
+  | 'chat';
 
 interface DashboardViewProps {
   currentUser: UserAccount;

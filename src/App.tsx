@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Plus,
   UserCheck,
   Users,
@@ -24,6 +25,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   CandidateRecord,
+  ChatChannel,
   HiringRequest,
   HrTask,
   OnboardingPlan,
@@ -32,10 +34,17 @@ import {
 } from './types/hr';
 import {
   checkWorkspaceSeeded,
+  ensureDefaultChatChannels,
   ensureUserProvisioned,
   seedInitialWorkspace,
 } from './services/hrService';
 import { computeActiveReminders } from './utils/reminders';
+import {
+  getChatSoundEnabled,
+  playChatChime,
+  setChatSoundEnabled,
+  unlockChatAudio,
+} from './utils/sound';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthScreen } from './components/AuthScreen';
 import { DashboardView, WorkspaceTab } from './components/DashboardView';
@@ -44,6 +53,7 @@ import { RecruitmentView } from './components/RecruitmentView';
 import { OnboardingView } from './components/OnboardingView';
 import { HiringRequestsView } from './components/HiringRequestsView';
 import { TeamAccessView } from './components/TeamAccessView';
+import { TeamChatView } from './components/TeamChatView';
 import { RemindersDrawer } from './components/RemindersDrawer';
 import { PdfExportModal } from './components/PdfExportModal';
 
@@ -57,6 +67,7 @@ const NAV_ITEMS: {
   { id: 'recruitment', label: 'Recruitment', icon: Briefcase },
   { id: 'onboarding', label: 'Onboarding', icon: UserCheck },
   { id: 'hiring_requests', label: 'Hiring Requests', icon: ClipboardList },
+  { id: 'chat', label: 'Team Chat', icon: MessageSquare },
   { id: 'team', label: 'Team & Access', icon: Users },
 ];
 
@@ -84,6 +95,23 @@ function WorkspaceApp() {
   const [hiringRequests, setHiringRequests] = useState<HiringRequest[]>([]);
   const [directory, setDirectory] = useState<TeamMemberProfile[]>([]);
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
+  const [chatChannels, setChatChannels] = useState<ChatChannel[]>([]);
+  const [activeChannelId, setActiveChannelId] = useState<string>('hr_team');
+  const [unreadByChannel, setUnreadByChannel] = useState<Record<string, number>>({});
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getChatSoundEnabled());
+
+  const activeTabRef = useRef<WorkspaceTab>(activeTab);
+  const activeChannelIdRef = useRef<string>(activeChannelId);
+  const channelsInitRef = useRef<boolean>(false);
+  const channelUpdatedMsRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    activeChannelIdRef.current = activeChannelId;
+  }, [activeChannelId]);
 
   const [canSeedSample, setCanSeedSample] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -111,6 +139,7 @@ function WorkspaceApp() {
       try {
         const profile = await ensureUserProvisioned(fbUser);
         setCurrentUser(profile);
+        void ensureDefaultChatChannels(profile);
         if (profile.role === 'manager') {
           const seeded = await checkWorkspaceSeeded();
           setCanSeedSample(!seeded);
@@ -422,6 +451,107 @@ function WorkspaceApp() {
       )
     );
 
+    // 7. Team Chat Channels & Real-Time Sound Alerts
+    let teamChannelsList: ChatChannel[] = [];
+    let dmChannelsList: ChatChannel[] = [];
+
+    const handleChannelSnapshots = (merged: ChatChannel[]) => {
+      setChatChannels(merged);
+
+      const getUpdatedMs = (ch: ChatChannel) => {
+        const ts = ch.updatedAt as { toMillis?: () => number } | undefined;
+        return ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+      };
+
+      if (!channelsInitRef.current) {
+        if (merged.length > 0) {
+          for (const ch of merged) {
+            channelUpdatedMsRef.current[ch.channelId] = getUpdatedMs(ch);
+          }
+          channelsInitRef.current = true;
+        }
+        return;
+      }
+
+      let shouldChime = false;
+      const newUnreads: string[] = [];
+
+      for (const ch of merged) {
+        const nextMs = getUpdatedMs(ch);
+        const prevMs = channelUpdatedMsRef.current[ch.channelId] || 0;
+        if (nextMs > prevMs && ch.lastMessagePreview) {
+          channelUpdatedMsRef.current[ch.channelId] = nextMs;
+          if (ch.lastSenderName && ch.lastSenderName !== currentUser?.displayName) {
+            shouldChime = true;
+            if (
+              activeTabRef.current !== 'chat' ||
+              activeChannelIdRef.current !== ch.channelId
+            ) {
+              newUnreads.push(ch.channelId);
+            }
+          }
+        }
+      }
+
+      if (shouldChime) {
+        void playChatChime();
+      }
+      if (newUnreads.length > 0) {
+        setUnreadByChannel((prev) => {
+          const next = { ...prev };
+          for (const id of newUnreads) {
+            next[id] = (next[id] || 0) + 1;
+          }
+          return next;
+        });
+      }
+    };
+
+    const mergeChannels = (a: ChatChannel[], b: ChatChannel[]) => {
+      const map = new Map<string, ChatChannel>();
+      for (const ch of a) map.set(ch.channelId, ch);
+      for (const ch of b) map.set(ch.channelId, ch);
+      return Array.from(map.values());
+    };
+
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'chat_channels'), where('type', '==', 'team'), limit(20)),
+        (snap) => {
+          teamChannelsList = snap.docs.map((d) => d.data() as ChatChannel);
+          handleChannelSnapshots(mergeChannels(teamChannelsList, dmChannelsList));
+        },
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'chat_channels');
+          } catch (wrapped) {
+            setAuthError(wrapped as Error);
+          }
+        }
+      )
+    );
+
+    unsubscribers.push(
+      onSnapshot(
+        query(
+          collection(db, 'chat_channels'),
+          where('participantUids', 'array-contains', uid),
+          limit(50)
+        ),
+        (snap) => {
+          dmChannelsList = snap.docs.map((d) => d.data() as ChatChannel);
+          handleChannelSnapshots(mergeChannels(teamChannelsList, dmChannelsList));
+        },
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'chat_channels');
+          } catch (wrapped) {
+            setAuthError(wrapped as Error);
+          }
+        }
+      )
+    );
+
     return () => {
       for (const unsub of unsubscribers) unsub();
     };
@@ -445,8 +575,25 @@ function WorkspaceApp() {
   }
 
   const activeReminders = computeActiveReminders(tasks);
+  const totalUnreadChat = Object.values(unreadByChannel).reduce((a, b) => a + b, 0);
   const currentNavLabel =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label || 'Dashboard';
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setChatSoundEnabled(next);
+  };
+
+  const handleSelectChatChannel = (channelId: string) => {
+    setActiveChannelId(channelId);
+    setUnreadByChannel((prev) => {
+      if (!prev[channelId]) return prev;
+      const next = { ...prev };
+      delete next[channelId];
+      return next;
+    });
+  };
 
   const handleSeedSample = async () => {
     setSeeding(true);
@@ -496,7 +643,16 @@ function WorkspaceApp() {
               key={item.id}
               type="button"
               onClick={() => {
+                void unlockChatAudio();
                 setActiveTab(item.id);
+                if (item.id === 'chat') {
+                  setUnreadByChannel((prev) => {
+                    if (!prev[activeChannelId]) return prev;
+                    const next = { ...prev };
+                    delete next[activeChannelId];
+                    return next;
+                  });
+                }
                 setMobileNavOpen(false);
               }}
               className={`w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -516,6 +672,15 @@ function WorkspaceApp() {
                   }`}
                 >
                   {activeReminders.length}
+                </span>
+              )}
+              {item.id === 'chat' && totalUnreadChat > 0 && (
+                <span
+                  className={`text-xs font-mono tabular-nums ${
+                    isActive ? 'text-blue-300' : 'text-blue-700 font-semibold'
+                  }`}
+                >
+                  {totalUnreadChat}
                 </span>
               )}
             </button>
@@ -679,6 +844,19 @@ function WorkspaceApp() {
               currentUser={currentUser}
               directory={directory}
               userAccounts={userAccounts}
+            />
+          )}
+
+          {activeTab === 'chat' && (
+            <TeamChatView
+              currentUser={currentUser}
+              directory={directory}
+              channels={chatChannels}
+              activeChannelId={activeChannelId}
+              onSelectChannel={handleSelectChatChannel}
+              unreadByChannel={unreadByChannel}
+              soundEnabled={soundEnabled}
+              onToggleSound={handleToggleSound}
             />
           )}
         </main>

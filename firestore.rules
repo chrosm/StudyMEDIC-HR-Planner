@@ -226,6 +226,59 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidChatChannel(data, channelId) {
+      return data.keys().hasAll([
+          'channelId', 'type', 'title', 'description', 'participantUids',
+          'lastMessagePreview', 'lastSenderName', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'channelId', 'type', 'title', 'description', 'participantUids',
+          'lastMessagePreview', 'lastSenderName', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.channelId == channelId &&
+        isValidId(data.channelId) &&
+        data.type in ['team', 'dm'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.participantUids is list && data.participantUids.size() <= 2 &&
+        (
+          data.participantUids.size() == 0 ||
+          (
+            isValidId(data.participantUids[0]) &&
+            (data.participantUids.size() == 1 || isValidId(data.participantUids[1]))
+          )
+        ) &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+        data.lastSenderName is string && data.lastSenderName.size() <= 120 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, channelId) {
+      return data.keys().hasAll([
+          'channelId', 'text', 'senderUid', 'senderName',
+          'senderRole', 'senderAvatarUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'channelId', 'text', 'senderUid', 'senderName',
+          'senderRole', 'senderAvatarUrl', 'createdAt'
+        ]) &&
+        data.channelId == channelId &&
+        isValidId(data.channelId) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderRole in ['manager', 'member', 'requester'] &&
+        data.senderAvatarUrl is string && data.senderAvatarUrl.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    function canAccessChannel(channelData) {
+      return channelData.type == 'team' ||
+        (channelData.type == 'dm' && request.auth.uid in channelData.participantUids);
+    }
+
     // --- Collection Rules ---
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager());
@@ -448,6 +501,47 @@ service cloud.firestore {
         incoming().seededByUid == request.auth.uid &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /chat_channels/{channelId} {
+      allow get: if isValidId(channelId) && isVerified() && isTeamMember() && canAccessChannel(existing());
+      allow list: if isVerified() && isTeamMember() && canAccessChannel(existing());
+      allow create: if isVerified() && isValidId(channelId) && isValidChatChannel(incoming(), channelId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        (incoming().type == 'team' || (incoming().type == 'dm' && request.auth.uid in incoming().participantUids));
+      allow update: if isVerified() && isValidId(channelId) && isValidChatChannel(incoming(), channelId) &&
+        incoming().channelId == existing().channelId &&
+        incoming().type == existing().type &&
+        incoming().participantUids == existing().participantUids &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isTeamMember() &&
+        canAccessChannel(existing()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastSenderName', 'updatedAt']);
+      allow delete: if isValidId(channelId) && isManager();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(channelId) && isValidId(messageId) && isVerified() && isTeamMember() &&
+          canAccessChannel(get(/databases/$(database)/documents/chat_channels/$(channelId)).data);
+        allow list: if isValidId(channelId) && isVerified() && isTeamMember() &&
+          canAccessChannel(get(/databases/$(database)/documents/chat_channels/$(channelId)).data);
+        allow create: if isValidId(channelId) && isValidId(messageId) && isVerified() &&
+          isValidChatMessage(incoming(), channelId) &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isTeamMember() &&
+          exists(/databases/$(database)/documents/chat_channels/$(channelId)) &&
+          canAccessChannel(get(/databases/$(database)/documents/chat_channels/$(channelId)).data);
+        allow update: if false;
+        allow delete: if isValidId(channelId) && isValidId(messageId) && isVerified() && (
+          isManager() ||
+          existing().senderUid == request.auth.uid
+        );
+      }
     }
   }
 }

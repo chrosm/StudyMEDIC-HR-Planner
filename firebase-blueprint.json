@@ -494,6 +494,120 @@
         }
       },
       "required": ["seededByUid", "createdAt"]
+    },
+    "ChatChannel": {
+      "title": "ChatChannel",
+      "description": "Team or direct message channel metadata for HR member communication.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["team", "dm"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Bounded up to 2 UIDs for direct messages; empty for team channels."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastSenderName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "channelId",
+        "type",
+        "title",
+        "description",
+        "participantUids",
+        "lastMessagePreview",
+        "lastSenderName",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time message inside an HR team or direct message channel.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["manager", "member", "requester"]
+        },
+        "senderAvatarUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "channelId",
+        "text",
+        "senderUid",
+        "senderName",
+        "senderRole",
+        "senderAvatarUrl",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -528,6 +642,14 @@
     "/workspace_meta/{metaId}": {
       "schema": { "$ref": "#/entities/WorkspaceMeta" },
       "description": "Workspace metadata and initialization flags."
+    },
+    "/chat_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatChannel" },
+      "description": "HR team channels and member direct message rooms."
+    },
+    "/chat_channels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages scoped to a parent channel."
     }
   }
 }
