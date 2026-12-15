@@ -139,7 +139,7 @@ function WorkspaceApp() {
       try {
         const profile = await ensureUserProvisioned(fbUser);
         setCurrentUser(profile);
-        void ensureDefaultChatChannels(profile);
+        await ensureDefaultChatChannels(profile);
         if (profile.role === 'manager') {
           const seeded = await checkWorkspaceSeeded();
           setCanSeedSample(!seeded);

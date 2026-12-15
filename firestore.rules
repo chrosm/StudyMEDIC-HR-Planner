@@ -275,8 +275,7 @@ service cloud.firestore {
     }
 
     function canAccessChannel(channelData) {
-      return channelData.type == 'team' ||
-        (channelData.type == 'dm' && request.auth.uid in channelData.participantUids);
+      return channelData.type == 'team' || request.auth.uid in channelData.participantUids;
     }
 
     // --- Collection Rules ---
@@ -318,7 +317,7 @@ service cloud.firestore {
     }
 
     match /directory/{uid} {
-      allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager() || (isTeamMember() && existing().active == true));
+      allow get: if isValidId(uid) && isVerified() && (isOwner(uid) || isManager() || (isTeamMember() && (resource == null || existing().active == true)));
       allow list: if isVerified() && (isManager() || (isTeamMember() && existing().active == true));
       allow create: if isVerified() && isValidId(uid) && isValidDirectoryProfile(incoming(), uid) &&
         incoming().createdAt == request.time &&
@@ -504,7 +503,7 @@ service cloud.firestore {
     }
 
     match /chat_channels/{channelId} {
-      allow get: if isValidId(channelId) && isVerified() && isTeamMember() && canAccessChannel(existing());
+      allow get: if isValidId(channelId) && isVerified() && isTeamMember() && (resource == null || canAccessChannel(existing()));
       allow list: if isVerified() && isTeamMember() && canAccessChannel(existing());
       allow create: if isVerified() && isValidId(channelId) && isValidChatChannel(incoming(), channelId) &&
         incoming().createdByUid == request.auth.uid &&
