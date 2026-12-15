@@ -7,9 +7,12 @@ import {
   query,
 } from 'firebase/firestore';
 import {
+  BellOff,
+  BellRing,
   Hash,
   MessageSquare,
   Send,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
@@ -28,8 +31,22 @@ import {
   openOrCreateDmChannel,
   sendChatMessage,
 } from '../services/hrService';
-import { playChatChime, unlockChatAudio } from '../utils/sound';
+import {
+  CHAT_SOUND_PRESETS,
+  ChatAlertMode,
+  ChatSoundPreset,
+  ChatSoundSettings,
+  playChatChime,
+  unlockChatAudio,
+} from '../utils/sound';
 import { TeamAvatar } from './TeamAvatar';
+
+export interface PendingChatAlert {
+  channelId: string;
+  channelTitle: string;
+  senderName: string;
+  preview: string;
+}
 
 interface TeamChatViewProps {
   currentUser: UserAccount;
@@ -38,8 +55,12 @@ interface TeamChatViewProps {
   activeChannelId: string;
   onSelectChannel: (channelId: string) => void;
   unreadByChannel: Record<string, number>;
-  soundEnabled: boolean;
-  onToggleSound: () => void;
+  soundSettings: ChatSoundSettings;
+  onUpdateSoundSettings: (next: ChatSoundSettings) => void;
+  pendingAlerts: PendingChatAlert[];
+  isRinging: boolean;
+  onSilenceInstance: () => void;
+  onReplySent: (channelId: string) => void;
 }
 
 function formatMessageTime(ts: unknown): string {
@@ -56,13 +77,18 @@ export function TeamChatView({
   activeChannelId,
   onSelectChannel,
   unreadByChannel,
-  soundEnabled,
-  onToggleSound,
+  soundSettings,
+  onUpdateSoundSettings,
+  pendingAlerts,
+  isRinging,
+  onSilenceInstance,
+  onReplySent,
 }: TeamChatViewProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [openingDmUid, setOpeningDmUid] = useState<string | null>(null);
+  const [soundOptionsOpen, setSoundOptionsOpen] = useState(false);
   const [chatError, setChatError] = useState<Error | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -82,6 +108,10 @@ export function TeamChatView({
       : GENERATED_ASSETS.avatarOnboarding);
 
   const peers = directory.filter((m) => m.active && m.uid !== currentUser.uid);
+
+  const activePendingAlert = activeChannel
+    ? pendingAlerts.find((a) => a.channelId === activeChannel.channelId)
+    : undefined;
 
   // Subscribe to messages for the active channel only once the parent channel doc exists
   useEffect(() => {
@@ -145,17 +175,39 @@ export function TeamChatView({
     setSending(true);
     try {
       await sendChatMessage(activeChannel.channelId, textToSend, currentUser, myAvatarUrl);
+      onReplySent(activeChannel.channelId);
     } finally {
       setSending(false);
     }
   };
 
+  const handleSelectPreset = async (preset: ChatSoundPreset) => {
+    await unlockChatAudio();
+    onUpdateSoundSettings({ ...soundSettings, preset, enabled: true });
+    await playChatChime({ preset, volume: soundSettings.volume, force: true });
+  };
+
+  const handleVolumeChange = async (volume: number) => {
+    await unlockChatAudio();
+    onUpdateSoundSettings({ ...soundSettings, volume });
+    await playChatChime({ preset: soundSettings.preset, volume, force: true });
+  };
+
+  const handleAlertModeChange = (alertMode: ChatAlertMode) => {
+    onUpdateSoundSettings({ ...soundSettings, alertMode });
+  };
+
+  const handleIntervalChange = (repeatIntervalMs: number) => {
+    onUpdateSoundSettings({ ...soundSettings, repeatIntervalMs });
+  };
+
   const handleTestSound = async () => {
     await unlockChatAudio();
-    if (!soundEnabled) {
-      onToggleSound();
-    }
-    await playChatChime();
+    await playChatChime({
+      preset: soundSettings.preset,
+      volume: soundSettings.volume,
+      force: true,
+    });
   };
 
   const activeHeaderTitle = (() => {
@@ -174,6 +226,9 @@ export function TeamChatView({
     return peer ? `${peer.jobTitle} · ${peer.department}` : activeChannel.description;
   })();
 
+  const activePresetLabel =
+    CHAT_SOUND_PRESETS.find((p) => p.id === soundSettings.preset)?.label || 'Studio Chime';
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -182,40 +237,204 @@ export function TeamChatView({
             Team Chat
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Real-time messaging for HR team channels and direct member coordination with sound alerts.
+            Real-time messaging for HR team channels and direct member coordination.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isRinging && (
+            <button
+              type="button"
+              onClick={onSilenceInstance}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BellOff className="w-3.5 h-3.5" />
+              <span>Silence Alert</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
               void unlockChatAudio();
-              onToggleSound();
+              onUpdateSoundSettings({
+                ...soundSettings,
+                enabled: !soundSettings.enabled,
+              });
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              soundEnabled
+              soundSettings.enabled
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
                 : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            {soundEnabled ? (
+            {soundSettings.enabled ? (
               <Volume2 className="w-3.5 h-3.5" />
             ) : (
               <VolumeX className="w-3.5 h-3.5" />
             )}
-            <span>{soundEnabled ? 'Sound Alerts On' : 'Sound Muted'}</span>
+            <span>
+              {soundSettings.enabled ? `${activePresetLabel} On` : 'Sound Muted'}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={handleTestSound}
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => {
+              void unlockChatAudio();
+              setSoundOptionsOpen((prev) => !prev);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              soundOptionsOpen
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
           >
-            Test Chime
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Sound Options</span>
           </button>
         </div>
       </div>
+
+      {/* Sound Options Panel */}
+      {soundOptionsOpen && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Notification Sound Options
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Choose your tone, volume, and repeat behavior for incoming messages.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleTestSound}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              Preview Selected Sound
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Sound Tone Presets */}
+            <div className="lg:col-span-7 space-y-2">
+              <p className="text-xs font-medium text-slate-700">Notification Tone</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {CHAT_SOUND_PRESETS.map((preset) => {
+                  const selected = soundSettings.preset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectPreset(preset.id)}
+                      className={`text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="block text-xs font-semibold truncate">
+                        {preset.label}
+                      </span>
+                      <span
+                        className={`block text-[11px] truncate mt-0.5 ${
+                          selected ? 'text-slate-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {preset.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Behavior, Repeat Interval & Volume */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-slate-700">Alert Behavior</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleAlertModeChange('repeat_until_reply')}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                      soundSettings.alertMode === 'repeat_until_reply'
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Ring Until Reply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAlertModeChange('single')}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                      soundSettings.alertMode === 'single'
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Play Once
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-slate-700">Repeat Interval</p>
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {[
+                      { label: '2.5s', ms: 2500 },
+                      { label: '3.5s', ms: 3500 },
+                      { label: '6s', ms: 6000 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.ms}
+                        type="button"
+                        disabled={soundSettings.alertMode !== 'repeat_until_reply'}
+                        onClick={() => handleIntervalChange(opt.ms)}
+                        className={`flex-1 py-1 text-xs font-mono tabular-nums font-medium rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+                          soundSettings.repeatIntervalMs === opt.ms
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-slate-700">Volume</p>
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {[
+                      { label: 'Soft', val: 0.35 },
+                      { label: 'Med', val: 0.75 },
+                      { label: 'Loud', val: 1.0 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => handleVolumeChange(opt.val)}
+                        className={`flex-1 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                          Math.abs(soundSettings.volume - opt.val) < 0.05
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Two-Pane Chat Container */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[calc(100vh-14rem)] min-h-[520px]">
@@ -230,6 +449,7 @@ export function TeamChatView({
                 {teamChannels.map((ch) => {
                   const isActive = activeChannel?.channelId === ch.channelId;
                   const unread = unreadByChannel[ch.channelId] || 0;
+                  const awaitingReply = pendingAlerts.some((a) => a.channelId === ch.channelId);
                   return (
                     <button
                       key={ch.channelId}
@@ -248,11 +468,22 @@ export function TeamChatView({
                         <Hash className="w-3.5 h-3.5 shrink-0 opacity-75" />
                         <span className="text-xs font-medium truncate">{ch.title}</span>
                       </span>
-                      {unread > 0 && !isActive && (
-                        <span className="text-[11px] font-mono tabular-nums font-semibold text-blue-700">
-                          {unread}
-                        </span>
-                      )}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {awaitingReply && (
+                          <span
+                            className={`text-[11px] font-medium ${
+                              isActive ? 'text-amber-300' : 'text-amber-700'
+                            }`}
+                          >
+                            Reply
+                          </span>
+                        )}
+                        {unread > 0 && !isActive && (
+                          <span className="text-[11px] font-mono tabular-nums font-semibold text-blue-700">
+                            {unread}
+                          </span>
+                        )}
+                      </span>
                     </button>
                   );
                 })}
@@ -273,6 +504,7 @@ export function TeamChatView({
                     const dmId = buildDmChannelId(currentUser.uid, peer.uid);
                     const isActive = activeChannel?.channelId === dmId;
                     const unread = unreadByChannel[dmId] || 0;
+                    const awaitingReply = pendingAlerts.some((a) => a.channelId === dmId);
                     const busy = openingDmUid === peer.uid;
                     return (
                       <button
@@ -305,11 +537,22 @@ export function TeamChatView({
                             </span>
                           </span>
                         </span>
-                        {unread > 0 && !isActive && (
-                          <span className="text-[11px] font-mono tabular-nums font-semibold text-blue-700 shrink-0">
-                            {unread}
-                          </span>
-                        )}
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {awaitingReply && (
+                            <span
+                              className={`text-[11px] font-medium ${
+                                isActive ? 'text-amber-300' : 'text-amber-700'
+                              }`}
+                            >
+                              Reply
+                            </span>
+                          )}
+                          {unread > 0 && !isActive && (
+                            <span className="text-[11px] font-mono tabular-nums font-semibold text-blue-700">
+                              {unread}
+                            </span>
+                          )}
+                        </span>
                       </button>
                     );
                   })}
@@ -335,6 +578,29 @@ export function TeamChatView({
             </span>
           </div>
 
+          {activePendingAlert && (
+            <div className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-amber-900 min-w-0">
+                <BellRing className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span className="truncate">
+                  {isRinging
+                    ? `Alert ringing for ${activePendingAlert.senderName}'s message — reply below or silence for this instance.`
+                    : `Silenced for this instance — send a reply to clear ${activePendingAlert.senderName}'s alert.`}
+                </span>
+              </div>
+              {isRinging && (
+                <button
+                  type="button"
+                  onClick={onSilenceInstance}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-amber-900 bg-white border border-amber-300 rounded-md hover:bg-amber-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <BellOff className="w-3 h-3" />
+                  <span>Silence</span>
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto p-6 space-y-5">
             {messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-10">
@@ -344,7 +610,7 @@ export function TeamChatView({
                 </p>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm">
                   Send a message below to coordinate with the team. Incoming messages from
-                  colleagues play a notification chime automatically.
+                  colleagues repeat a notification tone until answered or silenced.
                 </p>
               </div>
             ) : (

@@ -102,7 +102,7 @@
         },
         "avatarUrl": {
           "type": "string",
-          "maxLength": 300
+          "maxLength": 16000
         },
         "active": {
           "type": "boolean"
@@ -592,7 +592,7 @@
         },
         "senderAvatarUrl": {
           "type": "string",
-          "maxLength": 300
+          "maxLength": 16000
         },
         "createdAt": {
           "type": "string",

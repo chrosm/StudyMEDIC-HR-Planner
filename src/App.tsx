@@ -9,6 +9,8 @@ import {
 } from 'firebase/firestore';
 import {
   Bell,
+  BellOff,
+  BellRing,
   Briefcase,
   CalendarCheck2,
   ClipboardList,
@@ -17,6 +19,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Pencil,
   Plus,
   UserCheck,
   Users,
@@ -26,6 +29,7 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   CandidateRecord,
   ChatChannel,
+  GENERATED_ASSETS,
   HiringRequest,
   HrTask,
   OnboardingPlan,
@@ -40,9 +44,10 @@ import {
 } from './services/hrService';
 import { computeActiveReminders } from './utils/reminders';
 import {
-  getChatSoundEnabled,
+  ChatSoundSettings,
+  getChatSoundSettings,
   playChatChime,
-  setChatSoundEnabled,
+  saveChatSoundSettings,
   unlockChatAudio,
 } from './utils/sound';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -53,9 +58,11 @@ import { RecruitmentView } from './components/RecruitmentView';
 import { OnboardingView } from './components/OnboardingView';
 import { HiringRequestsView } from './components/HiringRequestsView';
 import { TeamAccessView } from './components/TeamAccessView';
-import { TeamChatView } from './components/TeamChatView';
+import { PendingChatAlert, TeamChatView } from './components/TeamChatView';
 import { RemindersDrawer } from './components/RemindersDrawer';
 import { PdfExportModal } from './components/PdfExportModal';
+import { ProfileModal } from './components/ProfileModal';
+import { TeamAvatar } from './components/TeamAvatar';
 
 const NAV_ITEMS: {
   id: WorkspaceTab;
@@ -81,6 +88,7 @@ function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
 function WorkspaceApp() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [googlePhotoUrl, setGooglePhotoUrl] = useState<string | null>(null);
   const [authError, setAuthError] = useState<Error | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
@@ -88,6 +96,7 @@ function WorkspaceApp() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   const [tasks, setTasks] = useState<HrTask[]>([]);
   const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
@@ -98,12 +107,19 @@ function WorkspaceApp() {
   const [chatChannels, setChatChannels] = useState<ChatChannel[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string>('hr_team');
   const [unreadByChannel, setUnreadByChannel] = useState<Record<string, number>>({});
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getChatSoundEnabled());
+  const [soundSettings, setSoundSettings] = useState<ChatSoundSettings>(() =>
+    getChatSoundSettings()
+  );
+  const [pendingAlerts, setPendingAlerts] = useState<Record<string, PendingChatAlert>>({});
+  const [instanceSilenced, setInstanceSilenced] = useState(false);
 
   const activeTabRef = useRef<WorkspaceTab>(activeTab);
   const activeChannelIdRef = useRef<string>(activeChannelId);
   const channelsInitRef = useRef<boolean>(false);
   const channelUpdatedMsRef = useRef<Record<string, number>>({});
+  const currentUserNameRef = useRef<string>('');
+  const soundSettingsRef = useRef<ChatSoundSettings>(soundSettings);
+  const directoryRef = useRef<TeamMemberProfile[]>(directory);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -112,6 +128,30 @@ function WorkspaceApp() {
   useEffect(() => {
     activeChannelIdRef.current = activeChannelId;
   }, [activeChannelId]);
+
+  useEffect(() => {
+    currentUserNameRef.current = currentUser?.displayName || '';
+  }, [currentUser?.displayName]);
+
+  useEffect(() => {
+    soundSettingsRef.current = soundSettings;
+  }, [soundSettings]);
+
+  useEffect(() => {
+    directoryRef.current = directory;
+  }, [directory]);
+
+  useEffect(() => {
+    const unlock = () => {
+      void unlockChatAudio();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const [canSeedSample, setCanSeedSample] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -133,10 +173,16 @@ function WorkspaceApp() {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setCurrentUser(null);
+        setGooglePhotoUrl(null);
+        channelsInitRef.current = false;
+        channelUpdatedMsRef.current = {};
+        setPendingAlerts({});
+        setInstanceSilenced(false);
         setAuthReady(true);
         return;
       }
       try {
+        setGooglePhotoUrl(fbUser.photoURL || null);
         const profile = await ensureUserProvisioned(fbUser);
         setCurrentUser(profile);
         await ensureDefaultChatChannels(profile);
@@ -157,6 +203,12 @@ function WorkspaceApp() {
 
   const uid = currentUser?.uid;
   const role = currentUser?.role;
+
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'manager') {
+      setUserAccounts([currentUser]);
+    }
+  }, [currentUser]);
 
   // Scoped Firestore listeners (only after authReady & valid user)
   useEffect(() => {
@@ -185,7 +237,7 @@ function WorkspaceApp() {
       )
     );
 
-    // 2. Users (managers list all; non-managers keep own account)
+    // 2. Users (managers list all)
     if (isManager) {
       unsubscribers.push(
         onSnapshot(
@@ -202,8 +254,6 @@ function WorkspaceApp() {
           }
         )
       );
-    } else if (currentUser) {
-      setUserAccounts([currentUser]);
     }
 
     // 3. HR Tasks
@@ -473,7 +523,7 @@ function WorkspaceApp() {
         return;
       }
 
-      let shouldChime = false;
+      const newAlerts: PendingChatAlert[] = [];
       const newUnreads: string[] = [];
 
       for (const ch of merged) {
@@ -481,8 +531,19 @@ function WorkspaceApp() {
         const prevMs = channelUpdatedMsRef.current[ch.channelId] || 0;
         if (nextMs > prevMs && ch.lastMessagePreview) {
           channelUpdatedMsRef.current[ch.channelId] = nextMs;
-          if (ch.lastSenderName && ch.lastSenderName !== currentUser?.displayName) {
-            shouldChime = true;
+          if (ch.lastSenderName && ch.lastSenderName !== currentUserNameRef.current) {
+            let channelTitle = ch.title;
+            if (ch.type === 'dm') {
+              const peerUid = ch.participantUids.find((p) => p !== uid);
+              const peer = directoryRef.current.find((m) => m.uid === peerUid);
+              if (peer) channelTitle = peer.displayName;
+            }
+            newAlerts.push({
+              channelId: ch.channelId,
+              channelTitle,
+              senderName: ch.lastSenderName,
+              preview: ch.lastMessagePreview,
+            });
             if (
               activeTabRef.current !== 'chat' ||
               activeChannelIdRef.current !== ch.channelId
@@ -493,8 +554,20 @@ function WorkspaceApp() {
         }
       }
 
-      if (shouldChime) {
-        void playChatChime();
+      if (newAlerts.length > 0) {
+        if (soundSettingsRef.current.enabled) {
+          void playChatChime();
+        }
+        if (soundSettingsRef.current.alertMode === 'repeat_until_reply') {
+          setPendingAlerts((prev) => {
+            const next = { ...prev };
+            for (const alert of newAlerts) {
+              next[alert.channelId] = alert;
+            }
+            return next;
+          });
+          setInstanceSilenced(false);
+        }
       }
       if (newUnreads.length > 0) {
         setUnreadByChannel((prev) => {
@@ -555,7 +628,23 @@ function WorkspaceApp() {
     return () => {
       for (const unsub of unsubscribers) unsub();
     };
-  }, [authReady, uid, role, currentUser]);
+  }, [authReady, uid, role]);
+
+  const pendingAlertList = Object.values(pendingAlerts);
+  const isRinging =
+    Boolean(currentUser) &&
+    soundSettings.enabled &&
+    soundSettings.alertMode === 'repeat_until_reply' &&
+    pendingAlertList.length > 0 &&
+    !instanceSilenced;
+
+  useEffect(() => {
+    if (!isRinging) return;
+    const timer = window.setInterval(() => {
+      void playChatChime();
+    }, soundSettings.repeatIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [isRinging, soundSettings.repeatIntervalMs]);
 
   if (!authReady) {
     return (
@@ -579,10 +668,32 @@ function WorkspaceApp() {
   const currentNavLabel =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label || 'Dashboard';
 
-  const handleToggleSound = () => {
-    const next = !soundEnabled;
-    setSoundEnabled(next);
-    setChatSoundEnabled(next);
+  const myDirectoryEntry = directory.find((m) => m.uid === currentUser.uid);
+  const currentAvatarUrl =
+    myDirectoryEntry?.avatarUrl ||
+    (currentUser.role === 'manager'
+      ? GENERATED_ASSETS.avatarManager
+      : GENERATED_ASSETS.avatarOnboarding);
+
+  const handleUpdateSoundSettings = (next: ChatSoundSettings) => {
+    setSoundSettings(next);
+    saveChatSoundSettings(next);
+    if (!next.enabled || next.alertMode === 'single') {
+      setInstanceSilenced(true);
+    }
+  };
+
+  const handleSilenceInstance = () => {
+    setInstanceSilenced(true);
+  };
+
+  const handleReplySent = (channelId: string) => {
+    setPendingAlerts((prev) => {
+      if (!prev[channelId]) return prev;
+      const next = { ...prev };
+      delete next[channelId];
+      return next;
+    });
   };
 
   const handleSelectChatChannel = (channelId: string) => {
@@ -689,28 +800,49 @@ function WorkspaceApp() {
       </nav>
 
       <div className="p-4 border-t border-slate-200 space-y-3">
-        <div>
-          <p className="text-sm font-semibold text-slate-900 truncate">
-            {currentUser.displayName}
-          </p>
-          <p className="text-xs text-slate-500 truncate capitalize">
-            {currentUser.role === 'manager'
-              ? 'HR Manager'
-              : currentUser.role === 'requester'
-              ? 'Hiring Requester'
-              : 'HR Team Member'}{' '}
-            · {currentUser.department}
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          <TeamAvatar
+            src={currentAvatarUrl}
+            name={currentUser.displayName}
+            sizeClass="w-9 h-9"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900 truncate">
+              {currentUser.displayName}
+            </p>
+            <p className="text-xs text-slate-500 truncate capitalize">
+              {currentUser.role === 'manager'
+                ? 'HR Manager'
+                : currentUser.role === 'requester'
+                ? 'Hiring Requester'
+                : 'HR Team Member'}{' '}
+              · {currentUser.department}
+            </p>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => signOut(auth)}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setProfileModalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Profile</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -782,6 +914,47 @@ function WorkspaceApp() {
           </div>
         </header>
 
+        {isRinging && pendingAlertList.length > 0 && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BellRing className="w-4 h-4 text-amber-700 shrink-0" />
+              <p className="text-xs text-amber-950 truncate">
+                <span className="font-semibold">{pendingAlertList[0].senderName}</span>
+                <span> in </span>
+                <span className="font-semibold">{pendingAlertList[0].channelTitle}</span>
+                <span>: &ldquo;{pendingAlertList[0].preview}&rdquo;</span>
+                {pendingAlertList.length > 1 && (
+                  <span className="text-amber-700 font-medium">
+                    {' '}
+                    (+{pendingAlertList.length - 1} more)
+                  </span>
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  void unlockChatAudio();
+                  handleSelectChatChannel(pendingAlertList[0].channelId);
+                  setActiveTab('chat');
+                }}
+                className="px-3 py-1 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Open &amp; Reply
+              </button>
+              <button
+                type="button"
+                onClick={handleSilenceInstance}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-amber-900 bg-white border border-amber-300 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <BellOff className="w-3.5 h-3.5" />
+                <span>Silence</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -844,6 +1017,7 @@ function WorkspaceApp() {
               currentUser={currentUser}
               directory={directory}
               userAccounts={userAccounts}
+              onEditProfile={() => setProfileModalOpen(true)}
             />
           )}
 
@@ -855,8 +1029,12 @@ function WorkspaceApp() {
               activeChannelId={activeChannelId}
               onSelectChannel={handleSelectChatChannel}
               unreadByChannel={unreadByChannel}
-              soundEnabled={soundEnabled}
-              onToggleSound={handleToggleSound}
+              soundSettings={soundSettings}
+              onUpdateSoundSettings={handleUpdateSoundSettings}
+              pendingAlerts={pendingAlertList}
+              isRinging={isRinging}
+              onSilenceInstance={handleSilenceInstance}
+              onReplySent={handleReplySent}
             />
           )}
         </main>
@@ -877,6 +1055,26 @@ function WorkspaceApp() {
         candidates={candidates}
         onboardingPlans={onboardingPlans}
         hiringRequests={hiringRequests}
+      />
+
+      <ProfileModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        currentUser={currentUser}
+        currentAvatarUrl={currentAvatarUrl}
+        googlePhotoUrl={googlePhotoUrl}
+        onProfileUpdated={(updated) => {
+          setCurrentUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  displayName: updated.displayName,
+                  jobTitle: updated.jobTitle,
+                  department: updated.department,
+                }
+              : prev
+          );
+        }}
       />
     </div>
   );

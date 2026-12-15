@@ -725,6 +725,54 @@ export async function toggleMemberActive(targetUid: string, active: boolean): Pr
   }
 }
 
+export async function updateOwnProfile(
+  uid: string,
+  updates: {
+    displayName: string;
+    jobTitle: string;
+    department: string;
+    avatarUrl: string;
+  }
+): Promise<{
+  displayName: string;
+  jobTitle: string;
+  department: string;
+  avatarUrl: string;
+}> {
+  const cleanUid = sanitizeId(uid);
+  const displayName = clampStr(updates.displayName, FIELD_LIMITS.NAME_MAX, 'HR Team Member');
+  const jobTitle = clampStr(updates.jobTitle, FIELD_LIMITS.JOB_TITLE_MAX, 'HR Specialist');
+  const department = clampStr(updates.department, FIELD_LIMITS.DEPT_MAX, 'People & HR');
+  const avatarUrl = clampStr(
+    updates.avatarUrl,
+    FIELD_LIMITS.AVATAR_MAX,
+    GENERATED_ASSETS.avatarOnboarding
+  );
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', cleanUid), {
+    displayName,
+    jobTitle,
+    department,
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'directory', cleanUid), {
+    displayName,
+    jobTitle,
+    department,
+    avatarUrl,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `directory/${cleanUid}`);
+  }
+
+  return { displayName, jobTitle, department, avatarUrl };
+}
+
 // --- Team Chat Channels & Messages ---
 export async function ensureDefaultChatChannels(currentUser: UserAccount): Promise<void> {
   const defaultRef = doc(db, 'chat_channels', 'hr_team');

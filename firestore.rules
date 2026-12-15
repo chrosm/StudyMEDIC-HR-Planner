@@ -87,7 +87,7 @@ service cloud.firestore {
         data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 100 &&
         data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
         data.role in ['manager', 'member', 'requester'] &&
-        data.avatarUrl is string && data.avatarUrl.size() <= 300 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 16000 &&
         data.active is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -270,7 +270,7 @@ service cloud.firestore {
         isValidId(data.senderUid) &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
         data.senderRole in ['manager', 'member', 'requester'] &&
-        data.senderAvatarUrl is string && data.senderAvatarUrl.size() <= 300 &&
+        data.senderAvatarUrl is string && data.senderAvatarUrl.size() <= 16000 &&
         data.createdAt is timestamp;
     }
 

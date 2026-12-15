@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface TeamAvatarProps {
   src: string;
@@ -12,6 +12,11 @@ export function TeamAvatar({
   sizeClass = 'w-8 h-8',
 }: TeamAvatarProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const initials = name
     .split(/\s+/)
     .filter(Boolean)

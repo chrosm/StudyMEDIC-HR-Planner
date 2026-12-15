@@ -17,6 +17,7 @@ interface TeamAccessViewProps {
   currentUser: UserAccount;
   directory: TeamMemberProfile[];
   userAccounts: UserAccount[];
+  onEditProfile: () => void;
 }
 
 const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
@@ -29,6 +30,7 @@ export function TeamAccessView({
   currentUser,
   directory,
   userAccounts,
+  onEditProfile,
 }: TeamAccessViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -200,7 +202,15 @@ export function TeamAccessView({
                     </td>
 
                     <td className="py-3.5 pl-3 text-right">
-                      {isManager && !isSelf ? (
+                      {isSelf ? (
+                        <button
+                          type="button"
+                          onClick={onEditProfile}
+                          className="text-xs font-medium text-blue-700 hover:text-blue-800 cursor-pointer whitespace-nowrap"
+                        >
+                          Edit Profile
+                        </button>
+                      ) : isManager ? (
                         <button
                           type="button"
                           onClick={() => toggleMemberActive(member.uid, !member.active)}
