@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
   limit,
@@ -99,6 +99,9 @@ function WorkspaceApp() {
 
   // Auth Readiness Gate
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      console.error('Redirect sign-in error:', err);
+    });
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setCurrentUser(null);
@@ -430,7 +433,7 @@ function WorkspaceApp() {
         <div className="space-y-3 text-center">
           <div className="w-8 h-8 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin mx-auto" />
           <p className="text-xs font-medium text-slate-500">
-            Loading CadenceHR workspace...
+            Loading StudyMEDIC HR Planner workspace...
           </p>
         </div>
       </div>
@@ -472,8 +475,8 @@ function WorkspaceApp() {
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200">
       <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between">
-        <span className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0">
-          CadenceHR
+        <span className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0">
+          StudyMEDIC HR Planner
         </span>
         <button
           type="button"

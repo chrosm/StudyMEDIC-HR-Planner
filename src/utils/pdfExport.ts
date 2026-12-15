@@ -39,7 +39,7 @@ export function exportHrReportToPdf({
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text('CadenceHR Operations Report', 36, 32);
+  doc.text('StudyMEDIC HR Planner — Operations Report', 36, 32);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -218,5 +218,5 @@ export function exportHrReportToPdf({
     });
   }
 
-  doc.save(`CadenceHR_Report_${today}.pdf`);
+  doc.save(`StudyMEDIC_HR_Planner_Report_${today}.pdf`);
 }

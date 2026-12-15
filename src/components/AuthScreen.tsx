@@ -1,23 +1,67 @@
 import { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, ShieldCheck, Users } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { GENERATED_ASSETS } from '../types/hr';
 
+function formatAuthError(err: unknown): { message: string; showRedirectOption: boolean } {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      message: `This domain (${host}) is not yet authorized in Firebase Authentication. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`,
+      showRedirectOption: false,
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      message: 'Your browser blocked the Google sign-in popup. Allow popups or use Redirect Sign-In below.',
+      showRedirectOption: true,
+    };
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      message: 'Google sign-in window was closed before completing. Please try again.',
+      showRedirectOption: true,
+    };
+  }
+  const raw = err instanceof Error ? err.message : 'Unable to complete sign-in.';
+  return { message: raw, showRedirectOption: true };
+}
+
 export function AuthScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showRedirectOption, setShowRedirectOption] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
   const handleGoogleSignIn = async () => {
     setLoading(true);
     setErrorMsg(null);
+    setShowRedirectOption(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to complete sign-in.';
-      setErrorMsg(msg);
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
+      setShowRedirectOption(formatted.showRedirectOption);
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setErrorMsg(formatted.message);
       setLoading(false);
     }
   };
@@ -27,7 +71,7 @@ export function AuthScreen() {
       <header className="border-b border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
           <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display">
-            CadenceHR
+            StudyMEDIC HR Planner
           </span>
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
             <a href="#planner-overview" className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">
@@ -85,8 +129,19 @@ export function AuthScreen() {
             </div>
 
             {errorMsg && (
-              <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-                {errorMsg}
+              <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 space-y-2.5">
+                <p>{errorMsg}</p>
+                {showRedirectOption && (
+                  <button
+                    type="button"
+                    onClick={handleRedirectSignIn}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-200 rounded-md hover:bg-red-100/60 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span>Sign in with Redirect instead</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -136,7 +191,7 @@ export function AuthScreen() {
                   <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-slate-100">
                     <Users className="w-10 h-10 text-slate-400 mb-3" />
                     <p className="text-sm font-medium text-slate-700">
-                      CadenceHR Operations Studio
+                      StudyMEDIC HR Planner Studio
                     </p>
                   </div>
                 )}

@@ -35,7 +35,7 @@ export function RemindersDrawer({
     const permission = await Notification.requestPermission();
     setNotifStatus(permission);
     if (permission === 'granted' && reminders.length > 0) {
-      new Notification('CadenceHR Task Reminders', {
+      new Notification('StudyMEDIC HR Planner Reminders', {
         body: `You have ${reminders.length} due or upcoming HR tasks requiring attention.`,
       });
     }
