@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ClipboardCheck, Plus, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, FileSpreadsheet, Plus, Trash2, XCircle } from 'lucide-react';
 import {
   EmploymentType,
   HiringRequest,
@@ -20,12 +20,14 @@ interface HiringRequestsViewProps {
   currentUser: UserAccount;
   requests: HiringRequest[];
   onNavigateToRecruitment: () => void;
+  onOpenSheetSync: () => void;
 }
 
 export function HiringRequestsView({
   currentUser,
   requests,
   onNavigateToRecruitment,
+  onOpenSheetSync,
 }: HiringRequestsViewProps) {
   const [roleTitle, setRoleTitle] = useState('');
   const [department, setDepartment] = useState('');
@@ -107,13 +109,24 @@ export function HiringRequestsView({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Hiring Requisition Requests
-        </h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Submit new headcount requests for HR Manager approval and convert approved roles directly into recruitment pipelines.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Hiring Requisition Requests
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Submit new headcount requests for HR Manager approval and convert approved roles directly into recruitment pipelines.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenSheetSync}
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+          <span>Link Google Sheet</span>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

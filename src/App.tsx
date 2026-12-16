@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
+import { getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   collection,
   limit,
@@ -25,7 +25,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  clearSheetsAccessToken,
+  db,
+  handleFirestoreError,
+  OperationType,
+  setSheetsAccessToken,
+} from './firebase';
 import {
   CandidateRecord,
   ChatChannel,
@@ -63,6 +70,7 @@ import { RemindersDrawer } from './components/RemindersDrawer';
 import { PdfExportModal } from './components/PdfExportModal';
 import { ProfileModal } from './components/ProfileModal';
 import { TeamAvatar } from './components/TeamAvatar';
+import { GoogleSheetSyncModal, SheetSyncMode } from './components/GoogleSheetSyncModal';
 
 const NAV_ITEMS: {
   id: WorkspaceTab;
@@ -97,6 +105,8 @@ function WorkspaceApp() {
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [sheetSyncOpen, setSheetSyncOpen] = useState(false);
+  const [sheetSyncMode, setSheetSyncMode] = useState<SheetSyncMode>('recruitment');
 
   const [tasks, setTasks] = useState<HrTask[]>([]);
   const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
@@ -167,11 +177,21 @@ function WorkspaceApp() {
 
   // Auth Readiness Gate
   useEffect(() => {
-    void getRedirectResult(auth).catch((err) => {
-      console.error('Redirect sign-in error:', err);
-    });
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (result) {
+          const cred = GoogleAuthProvider.credentialFromResult(result);
+          if (cred?.accessToken) {
+            setSheetsAccessToken(cred.accessToken);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Redirect sign-in error:', err);
+      });
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
+        clearSheetsAccessToken();
         setCurrentUser(null);
         setGooglePhotoUrl(null);
         channelsInitRef.current = false;
@@ -991,6 +1011,10 @@ function WorkspaceApp() {
               candidates={candidates}
               directory={directory}
               onStartOnboardingFromCandidate={handleStartOnboardingFromCandidate}
+              onOpenSheetSync={() => {
+                setSheetSyncMode('recruitment');
+                setSheetSyncOpen(true);
+              }}
             />
           )}
 
@@ -1009,6 +1033,10 @@ function WorkspaceApp() {
               currentUser={currentUser}
               requests={hiringRequests}
               onNavigateToRecruitment={() => setActiveTab('recruitment')}
+              onOpenSheetSync={() => {
+                setSheetSyncMode('hiring_requests');
+                setSheetSyncOpen(true);
+              }}
             />
           )}
 
@@ -1075,6 +1103,15 @@ function WorkspaceApp() {
               : prev
           );
         }}
+      />
+
+      <GoogleSheetSyncModal
+        open={sheetSyncOpen}
+        onClose={() => setSheetSyncOpen(false)}
+        initialMode={sheetSyncMode}
+        currentUser={currentUser}
+        existingCandidates={candidates}
+        existingRequests={hiringRequests}
       />
     </div>
   );

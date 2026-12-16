@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { signInWithPopup, signInWithRedirect } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, ShieldCheck, Users } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, setSheetsAccessToken } from '../firebase';
 import { GENERATED_ASSETS } from '../types/hr';
 
 function formatAuthError(err: unknown): { message: string; showRedirectOption: boolean } {
@@ -44,7 +44,11 @@ export function AuthScreen() {
     setErrorMsg(null);
     setShowRedirectOption(false);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      if (cred?.accessToken) {
+        setSheetsAccessToken(cred.accessToken);
+      }
     } catch (err) {
       const formatted = formatAuthError(err);
       setErrorMsg(formatted.message);

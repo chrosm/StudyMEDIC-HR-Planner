@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Columns3,
+  FileSpreadsheet,
   List,
   Plus,
   Search,
@@ -28,6 +29,7 @@ interface RecruitmentViewProps {
   candidates: CandidateRecord[];
   directory: TeamMemberProfile[];
   onStartOnboardingFromCandidate: (cand: CandidateRecord) => void;
+  onOpenSheetSync: () => void;
 }
 
 const STAGES: PipelineStage[] = [
@@ -52,6 +54,7 @@ export function RecruitmentView({
   candidates,
   directory,
   onStartOnboardingFromCandidate,
+  onOpenSheetSync,
 }: RecruitmentViewProps) {
   const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
   const [stageFilter, setStageFilter] = useState<'all' | PipelineStage>('all');
@@ -208,6 +211,15 @@ export function RecruitmentView({
               <span>List</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenSheetSync}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Link Google Sheet</span>
+          </button>
 
           <button
             type="button"
